@@ -16,7 +16,7 @@ It needs no network at run time, and the dashboard loads nothing from another ho
 | --- | --- | --- |
 | `PORT` | `8080` | The port the service listens on |
 | `DATA_DIR` | `/data` | Where the journal lives; it survives a container restart |
-| `EXPOSURE_POLICY` | unset | `risk` plans with the slot-sharing risk planner; anything else uses the starting policy of stage 2 |
+| `EXPOSURE_POLICY` | unset | `starting` plans with the starting policy of stage 2, to measure the default planner against |
 
 ## How it works
 

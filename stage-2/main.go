@@ -30,7 +30,7 @@ func main() {
 
 // planner picks the plan policy; "starting" is spec §14's, kept to measure the default against.
 func planner(name string) fleet.Planner {
-	if name != "risk" {
+	if name == "starting" {
 		return fleet.StartingPolicy
 	}
 	return fleet.RiskPolicy
