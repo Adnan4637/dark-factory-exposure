@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math"
 	"strconv"
 
 	"exposure/internal/rules"
@@ -129,8 +130,9 @@ func (o object) day() (int64, error) {
 	return o.integer("day", 0, maxDay)
 }
 
-// maxDay keeps day arithmetic (fix-by adds up to 180) far from overflow.
-const maxDay = 1 << 53
+// maxDay is the largest day the service keeps exact: every day fits int64 with room for the
+// fix-by and look-ahead days added to it.
+const maxDay = math.MaxInt64 - 1<<10
 
 func (o object) criticality() (int, error) {
 	n, err := o.integer("criticality", 1, 5)
