@@ -15,6 +15,8 @@ They plan, build, test and review a service without help from a person.
 | [Reviewer](mandates/reviewer.md) | Accepting a stage or sending it back | claude-sonnet-5-5 | high |
 
 All seats run in Claude Code.
+They also load the operator's general working guidelines, copied without changes in [mandates/shared/CLAUDE.md](mandates/shared/CLAUDE.md).
+Those guidelines apply to every project and say nothing about this job.
 
 ```
 job -> Planner -+-> Builder -+-> Reviewer -> Planner (next stage)
