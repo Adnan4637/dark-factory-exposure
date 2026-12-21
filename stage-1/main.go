@@ -33,7 +33,7 @@ func planner(name string) fleet.Planner {
 	if name == "starting" {
 		return fleet.StartingPolicy
 	}
-	return fleet.StartingPolicy
+	return fleet.RiskPolicy
 }
 
 func env(name, fallback string) string {
