@@ -1,0 +1,454 @@
+package fleet
+
+import (
+	"encoding/json"
+	"net/http"
+	"sort"
+
+	"exposure/internal/rules"
+)
+
+// Outcome is the answer to a request: a status and a JSON body.
+type Outcome struct {
+	Status int
+	Body   any
+}
+
+// Refusal is an error outcome (spec §4).
+func Refusal(status int, code, message string) Outcome {
+	return Outcome{Status: status, Body: ErrorBody{Error: ErrorDetail{Code: code, Message: message}}}
+}
+
+// ErrorBody is the shape of every error (spec §4).
+type ErrorBody struct {
+	Error ErrorDetail `json:"error"`
+}
+
+// ErrorDetail is the inside of an ErrorBody.
+type ErrorDetail struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+// Succeeded reports whether the outcome is a 200 or 201, the answers that accept a day.
+func (o Outcome) Succeeded() bool { return o.Status == http.StatusOK || o.Status == http.StatusCreated }
+
+// Command is one state-changing request, parsed and valid in shape. Apply checks the state it
+// needs and changes it only when it succeeds.
+type Command interface {
+	Day() int64
+	Apply(s *State) Outcome
+}
+
+// Operations that change state, as the journal and the API name them.
+const (
+	OpTokens    = "tokens"
+	OpReleases  = "releases"
+	OpAdvisory  = "advisories"
+	OpExploited = "exploited"
+	OpScans     = "scans"
+	OpChanges   = "changes"
+	OpPlans     = "plans"
+)
+
+// Parse reads the body of a state-changing operation on target (the id in its path, if any).
+func Parse(op, target string, body json.RawMessage, planner Planner) (Command, error) {
+	switch op {
+	case OpTokens:
+		return parseToken(body)
+	case OpReleases:
+		return parseRelease(body)
+	case OpAdvisory:
+		return parseAdvisory(body)
+	case OpExploited:
+		return parseExploit(target, body)
+	case OpScans:
+		return parseScan(target, body)
+	case OpChanges:
+		return parseChange(target, body)
+	case OpPlans:
+		return parsePlan(body, planner)
+	}
+	return nil, invalid("unknown operation %q", op)
+}
+
+// ---- tokens (spec §5) ----
+
+type tokenCmd struct {
+	day          int64
+	role, teamID string
+	token        string
+}
+
+func (c *tokenCmd) Day() int64 { return c.day }
+
+func parseToken(body json.RawMessage) (Command, error) {
+	o, err := readObject("body", body, []string{"token", "day"}, []string{"role", "team_id"})
+	if err != nil {
+		return nil, err
+	}
+	c := &tokenCmd{}
+	if c.day, err = o.day(); err != nil {
+		return nil, err
+	}
+	if c.token, err = o.nonEmptyText("token"); err != nil {
+		return nil, err
+	}
+	switch {
+	case o.has("role") == o.has("team_id"):
+		return nil, invalid("the body must name exactly one of %q and %q", "role", "team_id")
+	case o.has("role"):
+		if c.role, err = o.text("role"); err != nil {
+			return nil, err
+		}
+		if c.role != Feed && c.role != Scanner {
+			return nil, invalid("%q must be %q or %q", "role", Feed, Scanner)
+		}
+	default:
+		if c.teamID, err = o.id("team_id"); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func (c *tokenCmd) Apply(s *State) Outcome {
+	caller := c.role
+	if c.teamID != "" {
+		if !s.teams[c.teamID] {
+			return Refusal(http.StatusNotFound, "not_found", "no team "+c.teamID)
+		}
+		caller = TeamCaller(c.teamID)
+	}
+	if s.used[c.token] {
+		return Refusal(http.StatusConflict, "token_taken", "that token is or was held by a caller")
+	}
+	delete(s.tokens, s.current[caller])
+	s.tokens[c.token], s.current[caller], s.used[c.token] = caller, c.token, true
+	view := map[string]any{"day": c.day}
+	if c.teamID != "" {
+		view["team_id"] = c.teamID
+	} else {
+		view["role"] = c.role
+	}
+	return Outcome{Status: http.StatusOK, Body: map[string]any{"token": view}}
+}
+
+// ---- releases (spec §6) ----
+
+type releaseCmd struct {
+	day     int64
+	pkg     string
+	version rules.Version
+}
+
+func (c *releaseCmd) Day() int64 { return c.day }
+
+func parseRelease(body json.RawMessage) (Command, error) {
+	o, err := readObject("body", body, []string{"package", "version", "day"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c := &releaseCmd{}
+	if c.day, err = o.day(); err != nil {
+		return nil, err
+	}
+	if c.pkg, err = o.pkg("package"); err != nil {
+		return nil, err
+	}
+	if c.version, err = o.version("version"); err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func (c *releaseCmd) Apply(s *State) Outcome {
+	if s.released(c.pkg, c.version) {
+		return Refusal(http.StatusConflict, "already_released",
+			c.pkg+" "+c.version.String()+" is already released")
+	}
+	versions := append(s.releases[c.pkg], c.version)
+	sort.Slice(versions, func(i, j int) bool { return versions[i].Less(versions[j]) })
+	s.releases[c.pkg] = versions
+	return Outcome{Status: http.StatusCreated, Body: map[string]any{"release": map[string]any{
+		"package": c.pkg, "version": c.version.String(), "day": c.day}}}
+}
+
+// ---- advisories (spec §7) ----
+
+type advisoryCmd struct {
+	day      int64
+	advisory Advisory
+}
+
+func (c *advisoryCmd) Day() int64 { return c.day }
+
+func parseAdvisory(body json.RawMessage) (Command, error) {
+	o, err := readObject("body", body,
+		[]string{"advisory_id", "package", "ranges", "severity", "likelihood", "day"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c := &advisoryCmd{}
+	a := &c.advisory
+	if c.day, err = o.day(); err != nil {
+		return nil, err
+	}
+	a.Published = c.day
+	if a.ID, err = o.id("advisory_id"); err != nil {
+		return nil, err
+	}
+	if a.Package, err = o.pkg("package"); err != nil {
+		return nil, err
+	}
+	severity, err := o.integer("severity", 0, 100)
+	if err != nil {
+		return nil, err
+	}
+	likelihood, err := o.integer("likelihood", 0, 1000)
+	if err != nil {
+		return nil, err
+	}
+	a.Severity, a.Likelihood = int(severity), int(likelihood)
+	items, err := o.list("ranges")
+	if err != nil {
+		return nil, err
+	}
+	if len(items) < 1 || len(items) > 10 {
+		return nil, invalid("%q must hold 1 to 10 ranges", "ranges")
+	}
+	for _, raw := range items {
+		r, err := readRange(raw)
+		if err != nil {
+			return nil, err
+		}
+		a.Ranges = append(a.Ranges, r)
+	}
+	return c, nil
+}
+
+func readRange(raw json.RawMessage) (rules.Range, error) {
+	o, err := readObject("range", raw, []string{"introduced", "fixed"}, nil)
+	if err != nil {
+		return rules.Range{}, err
+	}
+	var r rules.Range
+	for _, bound := range []struct {
+		name string
+		into **rules.Version
+	}{{"introduced", &r.Introduced}, {"fixed", &r.Fixed}} {
+		if o.isNull(bound.name) {
+			continue
+		}
+		v, err := o.version(bound.name)
+		if err != nil {
+			return rules.Range{}, err
+		}
+		*bound.into = &v
+	}
+	if r.Introduced != nil && r.Fixed != nil && !r.Introduced.Less(*r.Fixed) {
+		return rules.Range{}, invalid("a range's %q must be older than its %q", "introduced", "fixed")
+	}
+	return r, nil
+}
+
+func (c *advisoryCmd) Apply(s *State) Outcome {
+	if _, known := s.advisories[c.advisory.ID]; known {
+		return Refusal(http.StatusConflict, "already_exists", "advisory "+c.advisory.ID+" exists")
+	}
+	a := c.advisory
+	s.advisories[a.ID] = &a
+	s.byPackage[a.Package] = append(s.byPackage[a.Package], &a)
+	for _, id := range s.order {
+		d := s.deployments[id]
+		if v, runs := d.Running[a.Package]; runs && rules.Inside(v, a.Ranges) {
+			d.Open[a.ID] = &Exposure{Advisory: &a, Version: v, Opened: c.day, FixBy: rules.FixBy(c.day, a.Severity)}
+		}
+	}
+	return Outcome{Status: http.StatusCreated, Body: map[string]any{"advisory": AdvisoryView(&a)}}
+}
+
+type exploitCmd struct {
+	day int64
+	id  string
+}
+
+func (c *exploitCmd) Day() int64 { return c.day }
+
+func parseExploit(target string, body json.RawMessage) (Command, error) {
+	o, err := readObject("body", body, []string{"day"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	day, err := o.day()
+	if err != nil {
+		return nil, err
+	}
+	return &exploitCmd{day: day, id: target}, nil
+}
+
+func (c *exploitCmd) Apply(s *State) Outcome {
+	a := s.advisories[c.id]
+	if a.Exploited != nil {
+		return Refusal(http.StatusConflict, "already_exploited", "advisory "+a.ID+" is already flagged")
+	}
+	day := c.day
+	a.Exploited = &day
+	return Outcome{Status: http.StatusOK, Body: map[string]any{"advisory": AdvisoryView(a)}}
+}
+
+// ---- scans and changes (spec §8) ----
+
+type scanCmd struct {
+	day        int64
+	deployment string
+	running    map[string]rules.Version
+}
+
+func (c *scanCmd) Day() int64 { return c.day }
+
+func parseScan(target string, body json.RawMessage) (Command, error) {
+	o, err := readObject("body", body, []string{"day", "packages"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c := &scanCmd{deployment: target, running: map[string]rules.Version{}}
+	if c.day, err = o.day(); err != nil {
+		return nil, err
+	}
+	items, err := o.list("packages")
+	if err != nil {
+		return nil, err
+	}
+	for _, raw := range items {
+		row, err := readObject("package", raw, []string{"package", "version"}, nil)
+		if err != nil {
+			return nil, err
+		}
+		pkg, err := row.pkg("package")
+		if err != nil {
+			return nil, err
+		}
+		v, err := row.version("version")
+		if err != nil {
+			return nil, err
+		}
+		if _, twice := c.running[pkg]; twice {
+			return nil, invalid("package %q is listed twice", pkg)
+		}
+		c.running[pkg] = v
+	}
+	return c, nil
+}
+
+func (c *scanCmd) Apply(s *State) Outcome {
+	for _, pkg := range sortedKeys(c.running) {
+		if v := c.running[pkg]; !s.released(pkg, v) {
+			return Refusal(http.StatusConflict, "unknown_release", pkg+" "+v.String()+" is not released")
+		}
+	}
+	d := s.deployments[c.deployment]
+	d.Running = c.running
+	day := c.day
+	d.LastScan = &day
+	s.refresh(d, c.day)
+	return Outcome{Status: http.StatusOK, Body: map[string]any{"deployment": DeploymentView(d)}}
+}
+
+type changeCmd struct {
+	day         int64
+	deployment  string
+	criticality int
+	windows     []int
+}
+
+func (c *changeCmd) Day() int64 { return c.day }
+
+func parseChange(target string, body json.RawMessage) (Command, error) {
+	o, err := readObject("body", body, []string{"day"}, []string{"criticality", "windows"})
+	if err != nil {
+		return nil, err
+	}
+	c := &changeCmd{deployment: target}
+	if c.day, err = o.day(); err != nil {
+		return nil, err
+	}
+	if !o.has("criticality") && !o.has("windows") {
+		return nil, invalid("a change carries %q or %q", "criticality", "windows")
+	}
+	if o.has("criticality") {
+		if c.criticality, err = o.criticality(); err != nil {
+			return nil, err
+		}
+	}
+	if o.has("windows") {
+		if c.windows, err = o.windows(); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func (c *changeCmd) Apply(s *State) Outcome {
+	d := s.deployments[c.deployment]
+	if c.criticality != 0 {
+		d.Criticality = c.criticality
+	}
+	if c.windows != nil {
+		d.Windows = c.windows
+	}
+	return Outcome{Status: http.StatusOK, Body: map[string]any{"deployment": DeploymentView(d)}}
+}
+
+// ---- plans (spec §10) ----
+
+type planCmd struct {
+	day     int64
+	slots   int
+	planner Planner
+}
+
+func (c *planCmd) Day() int64 { return c.day }
+
+func parsePlan(body json.RawMessage, planner Planner) (Command, error) {
+	o, err := readObject("body", body, []string{"day", "slots"}, nil)
+	if err != nil {
+		return nil, err
+	}
+	c := &planCmd{planner: planner}
+	if c.day, err = o.day(); err != nil {
+		return nil, err
+	}
+	slots, err := o.integer("slots", 0, 1000)
+	if err != nil {
+		return nil, err
+	}
+	c.slots = int(slots)
+	return c, nil
+}
+
+func (c *planCmd) Apply(s *State) Outcome {
+	if s.planned[c.day] {
+		return Refusal(http.StatusConflict, "already_planned", "the day already has a plan")
+	}
+	s.planned[c.day] = true
+	upgrades := c.planner(s, c.day, c.slots)
+	if upgrades == nil {
+		upgrades = []Upgrade{}
+	}
+	return Outcome{Status: http.StatusCreated, Body: map[string]any{"plan": map[string]any{
+		"day": c.day, "slots": c.slots, "upgrades": upgrades}}}
+}
+
+// Restore records a plan the journal already answered, without planning it again: a plan
+// changes nothing but which days have one.
+func (c *planCmd) Restore(s *State) { s.planned[c.day] = true }
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
