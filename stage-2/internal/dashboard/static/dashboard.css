@@ -24,13 +24,14 @@ h1, h2 { font-family: var(--heading); line-height: 1.05; margin: 0; }
 h1 { font-size: 48px; font-weight: 800; }
 h2 { font-size: 26px; font-weight: 700; }
 
-.wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+.wrap { max-width: 1200px; margin: 0 auto; padding-inline: 24px; }
 .band { background: var(--ink); color: var(--cream); }
 .band-inner { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
   gap: 8px 24px; padding-top: 28px; padding-bottom: 28px; }
 .band-state { margin: 0; font-weight: 500; color: var(--cream); }
 
-main { padding-top: 24px; padding-bottom: 48px; display: grid; gap: 20px; }
+main { padding-block: 24px 48px; display: grid; gap: 20px; }
+#fleet { display: grid; gap: 20px; min-width: 0; }
 .card { background: var(--white); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
 
 label { font-weight: 700; display: block; margin-bottom: 8px; }
@@ -90,7 +91,8 @@ td { border-bottom: 1px solid var(--line); padding: 10px 12px; vertical-align: m
 }
 
 @media (max-width: 640px) {
-  .wrap { padding: 0 16px; }
+  .wrap { padding-inline: 16px; }
+  .band-inner { padding-block: 20px; }
   h1 { font-size: 40px; }
   .figure-value { font-size: 28px; }
   .button { flex: 1 1 auto; }
