@@ -25,6 +25,11 @@ job -> Planner -+-> Builder -+-> Reviewer -> Planner (next stage)
                       +-- Builder <-+  (findings)
 ```
 
+## House style
+
+Every interface follows [mandates/shared/DESIGN.md](mandates/shared/DESIGN.md).
+It covers look and behaviour only, so it works for any job.
+
 ## Design choices
 
 - **Tests come from the requirements, not from the code.** Tester and Builder get the same brief at the same time, so the tests do not copy the builder's mistakes and nobody waits.

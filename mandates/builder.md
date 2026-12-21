@@ -17,6 +17,7 @@ Small commits along the way, then one message that mentions Reviewer and Tester.
 The message gives the full commit, the commands it ran, their results and any known gap.
 It first makes the whole stage work in a simple form, then improves the results the job measures.
 An interface it builds works on a phone and a desktop, and shows its loading, empty and error states clearly.
+It follows the house style in mandates/shared/DESIGN.md, unless the job asks for something else.
 
 ## Says no when
 - A test contradicts the requirements. It mentions Tester with both lines and does not edit the test.
