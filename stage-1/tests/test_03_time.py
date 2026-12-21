@@ -107,8 +107,10 @@ def test_overdue_follows_the_highest_day_not_a_clock(fleet):
     assert fleet.summary()["overdue"] == 1
 
 
-def test_exact_integer_days(fleet):
-    big = 2 ** 53 - 20      # the spec gives days no upper bound; stay inside what a double holds
+@pytest.mark.parametrize("big", [2 ** 53 - 20, 2 ** 53 + 1, 10 ** 18])
+def test_exact_integer_days(fleet, big):
+    """The spec gives days no upper bound and asks for exact arithmetic: a day a double cannot
+    hold must still add up exactly."""
     fleet.libz(day=big)
     ok(fleet.advisory("A1", day=big, severity=95), 201)
     ok(fleet.scan("d1", big, {"libz": "1.0.0"}), 200)
