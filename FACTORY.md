@@ -1,7 +1,5 @@
 # The factory
 
-Status: draft. Measured time, cost and failures are added after the submitted run.
-
 Four coding-agent seats share one Band Desktop room and one Git repository.
 They plan, build, test and review a service without help from a person.
 
@@ -52,9 +50,80 @@ It covers look and behaviour only, so it works for any job.
 2. Create one agent per file in `mandates/`, with the same name, model and effort as the file. Use the file as its instructions.
 3. Set the working directory of every agent to an empty Git repository, and the permission mode to Auto.
 4. Create a room with the four agents.
-5. Mention Planner in one message with the job: where the requirements are, where the result goes and how to run the checks.
-6. Do not write in the room again until Planner posts its closing report.
+5. For each stage, mention Planner in one message with the job: where that stage's requirements are, where the result goes and how to run the checks.
+   The messages we sent are in the room, and their text is the same for every stage except the stage number.
+6. Do not write in the room again until Planner posts the stage's closing report, then send the next stage.
 
 ## Results
 
-Added after the submitted run: stages reached, time, tokens, cost, problems caught and what did not work.
+Measured on the submitted run, in the room exported in [room.json](room.json).
+Times are Bogota time (UTC-5).
+
+| Stage | Brief sent | Accepted by Reviewer | Shipped checks, isolated | Loss against the starting policy |
+| --- | --- | --- | --- | --- |
+| 1 | 21 Dec 16:39 | 21 Dec 17:36 | pass 8/8 | 0.487 on fresh seeds |
+| 2 | 21 Dec 18:02 | 22 Dec 06:00 | pass 12/12 | 0.424 on fresh seeds |
+| 3 | 22 Dec 06:05 | 22 Dec 08:25 | pass | 0.27 to 0.39 on fresh seeds |
+| 4 | not sent | - | - | - |
+
+"Loss" is the quarter's loss of our planner divided by the loss of the policy each spec describes, on seeds that were not used to tune it.
+Lower is better.
+
+### Time
+
+- Stage 1 took 57 minutes from brief to acceptance, with no interruption.
+- Stage 2 took about 2 hours and 10 minutes of working time, spread over 12 hours.
+  The rest was waiting: a usage limit stopped every seat from 18:21 to 23:50, and the PC slept from 01:06 to 05:25.
+- Stage 3 took about 2 hours from brief to acceptance, from 06:05 to 08:25.
+  The weekly usage limit stopped every seat at 06:23, and the band resumed at 06:33.
+
+### Model spend
+
+From [usage.json](usage.json), for the four seats of the submitted run only.
+
+| Model | Seats | Output tokens | API-equivalent cost |
+| --- | --- | --- | --- |
+| claude-sonnet-5-5 | Planner, Tester, Reviewer | 703,426 | $26 |
+| claude-opus-5-5 | Builder | 340,946 | $26 |
+| Total | | 1,044,372 | $52 |
+
+The cost uses Anthropic's list prices, with cache writes at the 5-minute rate; at the 1-hour rate the total is $60.
+We paid through a Claude subscription, so this is what the same work would cost through the API, not what we were billed.
+Most of the cost is cache reads: each seat rereads its long context on every turn.
+
+### What it caught
+
+- **Stage 2 was sent back with six findings.** The serious one: `POST /plans` took 1.1 to 1.2 s on a dense fleet, over the 1 s limit. Builder fixed all six in one commit, and the same plan then took at most 0.125 s.
+- **Planner's own mistake was caught in stage 1.** Planner read the token request body one way; the band checked it against the shipped sample and Planner corrected the brief before any code depended on it.
+- **Tester caught a stage-1 compatibility bug in stage 2:** refusals replayed after importing a stage-1 export used stage-2 wording.
+- **Builder committed Tester's files by mistake once** and took them out in the next commit, so every test file stays Tester's.
+
+### Human input
+
+Every message a person sent to the room is listed here, so the judges can weigh it.
+
+| When | What |
+| --- | --- |
+| 21 Dec 16:39 | The stage 1 brief |
+| 21 Dec 18:02 | The stage 2 brief, after the stage 1 closing report |
+| 21 Dec 23:50 | "The Claude usage limit stopped every seat at 18:21 (Bogota time). It has reset now. Continue stage 2 from where the band stopped." |
+| 22 Dec 06:05 | The stage 3 brief, after the stage 2 closing report |
+| 22 Dec 06:33 | "The Claude usage limit stopped every seat . It has reset now. Continue  from where the band stopped." (the same notice, sent with the times left blank by mistake) |
+
+The two limit notices give no hint, design choice or verdict.
+Without them the seats would have stayed stopped, because a seat that hits the limit does not wake up on its own.
+
+### What did not work
+
+- **The factory outgrew a personal plan.** Four seats, one of them on the larger model, used a five-hour allowance in under two hours, and then the weekly allowance.
+  A team plan or API keys would have let the run finish without pauses.
+- **Stage 4 was not sent.** We stopped after stage 3 to submit before the deadline.
+- **The PC slept overnight** and stopped the band for four hours.
+  Long runs need power settings that never sleep.
+
+
+## Before the submitted run
+
+We tested the factory once before, on 21 Dec from 07:38.
+That run stopped at the usage limit after 14 minutes, so we archived it and started again in a fresh room and a fresh repository.
+Nothing from it is in this repository or in room.json.

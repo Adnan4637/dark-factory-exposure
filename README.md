@@ -3,25 +3,36 @@
 Team: mCs.
 Track: `exposure`.
 
-This repository holds a software factory made of four coding agents, and the service that the factory builds.
-The agents work together in one Band Desktop room.
-A person gives them the task once and then only watches.
+Four coding agents in one BAND Desktop room built the Exposure service, stage by stage.
+A person sent one message per stage and otherwise only watched.
 
-Status: draft. The submitted run has not started yet, so there are no stage folders and no results.
+Status: stages 1 to 3 are accepted by the band's Reviewer and pass the shipped checks.
+
+## Run it
+
+Each stage folder is a complete service.
+Its `RUN.md` has the exact commands; the short version is:
+
+```sh
+cd stage-2
+docker build -t exposure-stage-2 . && docker run --rm -p 8080:8080 exposure-stage-2
+```
+
+The operations dashboard is at `http://localhost:8080/dashboard` (stage 2 and later).
+Open it with the ops token you set through the API.
 
 ## How to read this repository
 
 | Path | What it is |
 | --- | --- |
-| [FACTORY.md](FACTORY.md) | How the factory works, why it is built this way and how to stand it up |
+| [FACTORY.md](FACTORY.md) | How the factory works, what it cost, what went wrong and how to stand it up |
 | [mandates/](mandates/) | The standing instructions of each seat |
-| `stage-1/` to `stage-4/` | One complete service per finished stage, written by the seats |
-| `room.json` | The full Band room of the submitted run |
-| `usage.json` | The tokens the seats used, per model |
-
-Each stage folder has a `RUN.md` with the command that builds and starts it.
+| `stage-1/` to `stage-3/` | One complete service per stage, written by the seats |
+| [room.json](room.json) | The full BAND room of the submitted run, unchanged |
+| [usage.json](usage.json) | The tokens the four seats used, per model |
 
 ## Who writes what
 
-Only the seats write code under `stage-1/` to `stage-4/`.
-People may change the documents, through a pull request, but never those folders.
+Only the seats wrote code under `stage-1/` to `stage-3/`.
+Each commit there names the seat that made it.
+People wrote only the documents at the root and the mandates, before the run started.
