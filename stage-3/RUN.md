@@ -37,6 +37,16 @@ On start the service replays its journal.
 Import also takes the stage-1 and stage-2 services' exports: their journals have the same shape, a stage-1 package is `plain`, their releases require nothing, and their stored answers are repeated as they were.
 Those services kept no past, so after such an import `as_of` starts at the last day the document records.
 
+## Plans
+
+A set of upgrades for a package starts by moving it to a target and mends the requirements that no longer hold, one at a time, until rule 3 holds.
+Each broken requirement mended is the first by the requiring package's order (ecosystem, then name), and it is mended by moving the required package into the requirement's range, or else by moving the requiring package to a newer release.
+Among sets with the fewest upgrades, both planners take the first this search reaches: targets oldest first, then the required package's releases oldest first, then the requiring package's releases oldest first.
+
+The default planner weighs each such set, of up to four upgrades, by the risk it removes over the next week per extra slot, and picks greedily.
+It then adds any set rule 4 still owes, searching every size.
+Its search stops after 350 ms for the choice and 350 ms for rule 4, so a plan answers well within a second.
+
 ## Checks
 
 ```sh

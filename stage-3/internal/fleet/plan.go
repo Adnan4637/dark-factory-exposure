@@ -204,10 +204,10 @@ func (p *plan) add(d *Deployment, set moves) bool {
 	if !p.open(d, set) || !p.fits(set) {
 		return false
 	}
-	all := p.with(d, set)
-	if _, broken := p.state.breachOf(d, all); broken {
+	if !p.mender(d).allows(set) {
 		return false
 	}
+	all := p.with(d, set)
 	p.used += p.extra(set)
 	for _, pkg := range sortedPackages(set) {
 		v := set[pkg]

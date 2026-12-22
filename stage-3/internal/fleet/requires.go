@@ -128,37 +128,6 @@ func (s *State) viaOf(d *Deployment) map[PackageID][]string {
 	return via
 }
 
-// breach is a requirement that does not hold once a deployment's upgrades are carried out.
-type breach struct {
-	holder PackageID // the package whose release requires
-	need   Requirement
-}
-
-// breachOf returns the first requirement on or of a package moves moves on d that does not
-// hold once moves are carried out together (stage 3, rule 3), checking packages in order.
-func (s *State) breachOf(d *Deployment, moves map[PackageID]rules.Version) (breach, bool) {
-	after := func(pkg PackageID) (rules.Version, bool) {
-		if v, moved := moves[pkg]; moved {
-			return v, true
-		}
-		v, runs := d.Running[pkg]
-		return v, runs
-	}
-	for _, pkg := range d.packages() {
-		v, _ := after(pkg)
-		_, holderMoved := moves[pkg]
-		for _, r := range s.needs(pkg, v) {
-			if _, depMoved := moves[r.Package]; !holderMoved && !depMoved {
-				continue
-			}
-			if dv, runs := after(r.Package); !runs || !r.Range.Contains(dv) {
-				return breach{holder: pkg, need: r}, true
-			}
-		}
-	}
-	return breach{}, false
-}
-
 // packages lists what d runs in package order, computed once per scan.
 func (d *Deployment) packages() []PackageID {
 	if d.sorted == nil {

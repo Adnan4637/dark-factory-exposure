@@ -3,6 +3,7 @@ package fleet
 import (
 	"container/heap"
 	"sort"
+	"strings"
 	"time"
 
 	"exposure/internal/rules"
@@ -91,12 +92,23 @@ func (s *State) options(day int64, plan *plan) []option {
 		open := openCosts(d, day)
 		found := map[string]bool{}
 		for _, pkg := range sortedPackages(open) {
+			// Releases inside the same advisories close and open the same exposures of pkg:
+			// of each such class, only the oldest a set can move to is an option.
+			classes := map[string]bool{}
 			for _, target := range s.targets(pkg, d.Running[pkg]) {
-				if _, closes := upgradeSaving(d, open[pkg], cover.of(pkg, target), opening); !closes {
+				covering := cover.of(pkg, target)
+				class := classOf(covering)
+				if _, closes := upgradeSaving(d, open[pkg], covering, opening); !closes || classes[class] {
 					continue
 				}
-				set := plan.mender(d).fewest(pkg, []rules.Version{target}, setSize)
-				if set == nil || found[signature(set)] {
+				set := moves{pkg: target}
+				if !plan.mender(d).allows(set) {
+					if set = plan.mender(d).fewest(pkg, []rules.Version{target}, setSize); set == nil {
+						continue
+					}
+				}
+				classes[class] = true
+				if found[signature(set)] {
 					continue
 				}
 				found[signature(set)] = true
@@ -114,6 +126,15 @@ func (s *State) options(day int64, plan *plan) []option {
 		}
 	}
 	return out
+}
+
+// classOf names a set of advisories.
+func classOf(advisories []*Advisory) string {
+	ids := make([]string, len(advisories))
+	for i, a := range advisories {
+		ids[i] = a.ID
+	}
+	return strings.Join(ids, "\n")
 }
 
 // addOwed adds, while slots remain, what rule 4 owes: the options not taken, best first, then
