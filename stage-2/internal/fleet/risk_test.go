@@ -113,3 +113,39 @@ func TestFrozenAndYankedAreNeverPlanned(t *testing.T) {
 		}
 	}
 }
+
+// A stage-1 request is refused in stage-1 words, so a refusal repeated after a stage-1 import
+// is the same answer; another ecosystem's refusals name it.
+func TestPlainRefusalsKeepStageOneWords(t *testing.T) {
+	s := world(t, release("1.0.0"))
+	refusals := []struct{ op, target, body, want string }{
+		{OpReleases, "", `{"package": "libz", "version": "bad", "day": 1}`, `"version" is not a version`},
+		{OpReleases, "", `{"ecosystem": "heron", "package": "libz", "version": "x", "day": 1}`,
+			`"version" is not a heron version`},
+		{OpScans, "d1", `{"day": 1, "packages": [{"package": "libz", "version": "1.0.0"},
+			{"package": "libz", "version": "1.0.0"}]}`, `package "libz" is listed twice`},
+	}
+	for _, r := range refusals {
+		if _, err := Parse(r.op, Scanner, r.target, json.RawMessage(r.body), RiskPolicy); err == nil || err.Error() != r.want {
+			t.Errorf("%s refused with %v, want %q", r.body, err, r.want)
+		}
+	}
+	crane := `{"ecosystem": "crane", "package": "libz", "version": "1.0", "day": 1}`
+	for _, r := range []struct{ body, want string }{
+		{`{"package": "libz", "version": "1.0.0", "day": 1}`, "libz 1.0.0 is already released"},
+		{crane, ""},
+		{crane, "crane libz 1.0 is already released"},
+	} {
+		cmd, err := Parse(OpReleases, Feed, "", json.RawMessage(r.body), RiskPolicy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message := ""
+		if refused, ok := cmd.Apply(s).Body.(ErrorBody); ok {
+			message = refused.Error.Message
+		}
+		if message != r.want {
+			t.Errorf("%s answered %q, want %q", r.body, message, r.want)
+		}
+	}
+}

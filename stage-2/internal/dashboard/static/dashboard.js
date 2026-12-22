@@ -12,6 +12,7 @@
   const status = $("status");
   let latest = 0;   // the newest read; an older one that answers late is dropped
   let shownToken = null;
+  let shownEcosystem = "";   // the filter of the rows on screen
 
   class Refused extends Error {}
 
@@ -33,15 +34,17 @@
 
   async function load(bearer, what) {
     const mine = ++latest;
+    const filter = ecosystem.value;
     setBusy(true, what);
     try {
       const query = new URLSearchParams({ limit: String(SHOWN) });
-      if (ecosystem.value) query.set("ecosystem", ecosystem.value);
+      if (filter) query.set("ecosystem", filter);
       const [summary, listed] = await Promise.all([
         read("/summary", bearer), read("/exposures?" + query, bearer)]);
       if (mine !== latest) return;
-      show(summary, listed.exposures);
+      show(summary, listed.exposures, filter);
       shownToken = bearer;
+      shownEcosystem = filter;
       error.hidden = stale.hidden = true;
       fleet.classList.remove("stale");
       fleet.hidden = false;
@@ -55,8 +58,9 @@
         error.hidden = false;
         status.textContent = "Not open";
       } else {
-        staleText.textContent = "Could not refresh: " + failure.message +
-          " The figures below are from the last good read and may be old.";
+        ecosystem.value = shownEcosystem; // the filter goes back to match the rows kept on screen
+        staleText.textContent = "Could not refresh (" + failure.message.replace(/\.$/, "") +
+          "). The figures below are the last good read, of " + scopeOf(shownEcosystem) + ", and may be old.";
         stale.hidden = false;
         fleet.classList.add("stale");
         status.textContent = "Showing old figures";
@@ -73,17 +77,22 @@
     rows.replaceChildren();
   }
 
-  function show(summary, exposures) {
+  function scopeOf(filter) {
+    return filter ? "the " + filter + " ecosystem" : "every ecosystem";
+  }
+
+  function show(summary, exposures, filter) {
     for (const [field, id] of [["day", "summary-day"], ["open_exposures", "summary-open-exposures"],
       ["overdue", "summary-overdue"], ["exploited_open", "summary-exploited-open"], ["risk", "summary-risk"]]) {
       $(id).textContent = String(summary[field]);
     }
     rows.replaceChildren(...exposures.map(row));
-    const scope = ecosystem.value ? "in " + ecosystem.value : "in every ecosystem";
     empty.hidden = exposures.length > 0;
-    empty.textContent = "No open exposures " + scope + ". Choose another ecosystem, or refresh after the next scan.";
+    empty.textContent = filter
+      ? "No open exposures in the " + filter + " ecosystem. Choose another ecosystem, or refresh after the next scan."
+      : "No open exposures yet. Refresh after the next scan.";
     count.textContent = exposures.length === 0 ? ""
-      : "The first " + exposures.length + " open exposures " + scope + ", by deployment and advisory.";
+      : "The first " + exposures.length + " open exposures in " + scopeOf(filter) + ", by deployment and advisory.";
   }
 
   function state(e) {

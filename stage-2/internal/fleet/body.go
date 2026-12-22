@@ -127,6 +127,9 @@ func (o object) version(name, ecosystem string) (rules.Version, error) {
 		return rules.Version{}, err
 	}
 	v, ok := rules.ParseVersion(ecosystem, s)
+	if !ok && ecosystem == rules.Plain {
+		return rules.Version{}, invalid("%q is not a version", name) // stage 1's words, as in PackageID.String
+	}
 	if !ok {
 		return rules.Version{}, invalid("%q is not a %s version", name, ecosystem)
 	}

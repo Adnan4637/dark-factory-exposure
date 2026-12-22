@@ -39,6 +39,15 @@ func (p PackageID) Less(o PackageID) bool {
 	return p.Name < o.Name
 }
 
+// String names the package in messages: a plain package by its name alone, as stage 1 did, so
+// a stage-1 request still gets its stage-1 answer word for word; any other with its ecosystem.
+func (p PackageID) String() string {
+	if p.Ecosystem == rules.Plain {
+		return p.Name
+	}
+	return p.Ecosystem + " " + p.Name
+}
+
 // Deployment is one deployment as last changed and last scanned.
 type Deployment struct {
 	ID          string

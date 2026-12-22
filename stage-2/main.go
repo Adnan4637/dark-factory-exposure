@@ -1,4 +1,4 @@
-// Command exposure serves the Exposure API (stage 1) on $PORT, keeping its state in $DATA_DIR.
+// Command exposure serves the Exposure API (stage 2) on $PORT, keeping its state in $DATA_DIR.
 package main
 
 import (

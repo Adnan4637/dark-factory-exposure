@@ -182,7 +182,7 @@ func (c *releaseCmd) Apply(s *State) Outcome {
 }
 
 func describe(pkg PackageID, v rules.Version) string {
-	return pkg.Ecosystem + " " + pkg.Name + " " + v.Text
+	return pkg.String() + " " + v.Text
 }
 
 // ---- advisories (spec §7) ----
@@ -346,7 +346,7 @@ func parseScan(target string, body json.RawMessage) (Command, error) {
 			return nil, err
 		}
 		if _, twice := c.running[pkg]; twice {
-			return nil, invalid("package %s %s is listed twice", pkg.Ecosystem, pkg.Name)
+			return nil, invalid("package %q is listed twice", pkg.String())
 		}
 		c.running[pkg] = v
 	}

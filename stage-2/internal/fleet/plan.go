@@ -27,6 +27,10 @@ func StartingPolicy(s *State, day int64, slots int) []Upgrade {
 		weight  int64
 		closers []rules.Version
 	}
+	plan := newPlan(slots)
+	if plan.full() {
+		return plan.upgrades
+	}
 	var candidates []candidate
 	for _, id := range s.order {
 		d := s.deployments[id]
@@ -49,7 +53,6 @@ func StartingPolicy(s *State, day int64, slots int) []Upgrade {
 		}
 		return a.e.Advisory.ID < b.e.Advisory.ID
 	})
-	plan := newPlan(slots)
 	for _, c := range candidates {
 		for _, v := range c.closers {
 			if plan.add(c.d, c.e.Advisory.Package, v) {

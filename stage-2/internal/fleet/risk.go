@@ -26,8 +26,11 @@ const (
 // the slots run out or nothing left is worth anything. If slots remain, it then adds the best
 // closing upgrade of every deployment and package still open, as rule 4 requires.
 func RiskPolicy(s *State, day int64, slots int) []Upgrade {
-	pairs := s.options(day)
 	plan := newPlan(slots)
+	if plan.full() {
+		return plan.upgrades
+	}
+	pairs := s.options(day)
 	queue := bundleQueue{}
 	for _, b := range bundlesOf(pairs) {
 		b.value = b.worth(plan)
@@ -91,6 +94,7 @@ func (p pairOptions) addBest(plan *plan) {
 // exposure, the releases that would close at least one of them, best pair first.
 func (s *State) options(day int64) []pairOptions {
 	cover := coverage{state: s, cache: map[PackageID]map[string][]*Advisory{}}
+	opening := openingCosts{day: day, cache: map[openingKey]float64{}}
 	var pairs []pairOptions
 	for _, id := range s.order {
 		d := s.deployments[id]
@@ -98,10 +102,12 @@ func (s *State) options(day int64) []pairOptions {
 			continue
 		}
 		bonus := 1 + waitBonus*float64(d.daysToNextWindow(day)-1)
-		for _, pkg := range sortedPackages(openByPackage(d)) {
+		open := openCosts(d, day)
+		for _, pkg := range sortedPackages(open) {
 			p := pairOptions{deployment: d, pkg: pkg}
 			for _, target := range s.targets(pkg, d.Running[pkg]) {
-				if saving, closes := upgradeSaving(d, pkg, cover.of(pkg, target), day); closes {
+				saving, closes := upgradeSaving(d, open[pkg], cover.of(pkg, target), opening)
+				if closes {
 					p.options = append(p.options, option{d, pkg, target, saving * bonus})
 				}
 			}
@@ -115,21 +121,62 @@ func (s *State) options(day int64) []pairOptions {
 	return pairs
 }
 
-// upgradeSaving is what moving d's pkg to a release inside the covering advisories saves:
-// the exposures it closes less those it opens. closes reports whether it closes any.
-func upgradeSaving(d *Deployment, pkg PackageID, covering []*Advisory, day int64) (saving float64, closes bool) {
+// packageCosts are a deployment's open exposures to one package, each with its cost.
+type packageCosts struct {
+	costs map[*Advisory]float64
+	total float64
+}
+
+// openCosts groups d's open exposures by package, costing each once for every target.
+func openCosts(d *Deployment, day int64) map[PackageID]*packageCosts {
+	byPackage := map[PackageID]*packageCosts{}
 	for _, e := range d.Open {
-		if e.Advisory.Package == pkg && !contains(covering, e.Advisory) {
-			saving += cost(d.Criticality, e.Advisory, e.FixBy, day)
-			closes = true
+		pc := byPackage[e.Advisory.Package]
+		if pc == nil {
+			pc = &packageCosts{costs: map[*Advisory]float64{}}
+			byPackage[e.Advisory.Package] = pc
 		}
+		c := cost(d.Criticality, e.Advisory, e.FixBy, day)
+		pc.costs[e.Advisory] = c
+		pc.total += c
 	}
+	return byPackage
+}
+
+// upgradeSaving is what moving d's package to a release inside the covering advisories saves:
+// the open exposures it closes less those it opens. closes reports whether it closes any.
+func upgradeSaving(d *Deployment, open *packageCosts, covering []*Advisory, opening openingCosts) (saving float64, closes bool) {
+	saving, stay := open.total, 0
 	for _, a := range covering {
-		if _, open := d.Open[a.ID]; !open {
-			saving -= cost(d.Criticality, a, rules.FixBy(day+1, a.Severity), day)
+		if c, isOpen := open.costs[a]; isOpen {
+			saving -= c
+			stay++
+		} else {
+			saving -= opening.of(d.Criticality, a)
 		}
 	}
-	return saving, closes
+	return saving, stay < len(open.costs)
+}
+
+// openingCosts remembers, for one plan, what an exposure opened on its day would cost.
+type openingCosts struct {
+	day   int64
+	cache map[openingKey]float64
+}
+
+type openingKey struct {
+	criticality int
+	advisory    *Advisory
+}
+
+func (o openingCosts) of(criticality int, a *Advisory) float64 {
+	key := openingKey{criticality, a}
+	c, ok := o.cache[key]
+	if !ok {
+		c = cost(criticality, a, rules.FixBy(o.day+1, a.Severity), o.day)
+		o.cache[key] = c
+	}
+	return c
 }
 
 // bundle is the options that take one slot together: one package moved to one version (or a
@@ -201,23 +248,6 @@ func (d *Deployment) daysToNextWindow(day int64) int64 {
 		}
 	}
 	return 7
-}
-
-func openByPackage(d *Deployment) map[PackageID]bool {
-	pkgs := map[PackageID]bool{}
-	for _, e := range d.Open {
-		pkgs[e.Advisory.Package] = true
-	}
-	return pkgs
-}
-
-func contains(advisories []*Advisory, a *Advisory) bool {
-	for _, x := range advisories {
-		if x == a {
-			return true
-		}
-	}
-	return false
 }
 
 // coverage remembers, for one plan, which advisories cover each release.
